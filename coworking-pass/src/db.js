@@ -45,9 +45,22 @@ export function openDb(path) {
       gone_at     TEXT                      -- día en que dejó de aparecer en Cobot
     );
     CREATE INDEX IF NOT EXISTS passes_member ON passes(member_id);
+    -- Cola de escritura hacia Cobot: borrar los pases ya gastados. Se reintenta hasta confirmar.
+    CREATE TABLE IF NOT EXISTS cobot_outbox (
+      pass_id    TEXT PRIMARY KEY,
+      member_id  TEXT NOT NULL,
+      status     TEXT NOT NULL DEFAULT 'pending',   -- pending | done | failed
+      attempts   INTEGER NOT NULL DEFAULT 0,
+      next_try   INTEGER NOT NULL,
+      last_error TEXT,
+      created_at INTEGER NOT NULL,
+      done_at    INTEGER
+    );
     CREATE TABLE IF NOT EXISTS audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, member_id TEXT, event TEXT NOT NULL, detail TEXT
     );
   `);
+  // Migración: bases creadas antes de existir la columna.
+  try { db.exec('ALTER TABLE passes ADD COLUMN deleted_by_app INTEGER NOT NULL DEFAULT 0'); } catch { /* ya existe */ }
   return db;
 }

@@ -60,10 +60,12 @@ export function renderKiosk(ttl) {
     </script>`, '#1e272e');
 }
 
-export function renderAdmin(rows, from, key, tz) {
+export function renderAdmin(rows, from, key, tz, cobot = { outbox: [], failed: [] }) {
   const t = (ms) => (ms ? new Date(ms).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '–');
   return page('Consumos', `<div style="max-width:900px;width:100%;text-align:left">
     <h1>Consumos desde ${esc(from)}</h1>
+    <p>Cobot (pases gastados a borrar): ${['pending', 'done', 'failed'].map((st) => `${st === 'pending' ? 'pendientes' : st === 'done' ? 'borrados' : 'fallidos'} ${cobot.outbox.find((o) => o.status === st)?.n ?? 0}`).join(' · ')}</p>
+    ${cobot.failed.length ? `<table><tr><th>Pase</th><th>ID miembro</th><th>Intentos</th><th>Error</th></tr>${cobot.failed.map((f) => `<tr><td>${esc(f.pass_id)}</td><td>${esc(f.member_id)}</td><td>${f.attempts}</td><td>${esc(f.last_error)}</td></tr>`).join('')}</table>` : ''}
     <p><a href="/admin/export.csv?key=${encodeURIComponent(key)}&from=${esc(from)}">Exportar CSV</a></p>
     <table><tr><th>Día</th><th>ID miembro</th><th>Producto</th><th>Entrada</th><th>Salida</th><th>Consumo</th><th>Motivo</th></tr>
     ${rows.map((r) => `<tr><td>${esc(r.day)}</td><td>${esc(r.member_id)}</td><td>${esc(r.product_id)}</td><td>${t(r.first_in)}</td>

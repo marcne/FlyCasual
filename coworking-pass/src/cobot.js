@@ -5,7 +5,10 @@
 //  - GET www.cobot.me/api/user (scope read_user) -> { id, email, memberships: [{ id, space_subdomain, ... }] }
 //  - GET {sub}.cobot.me/api/memberships/:id/time_passes/unused (scope read_time_passes, token de admin)
 //    -> [{ id, name, created_at, expires_at, used_at, timespans }]  Un registro = un pase.
+//  - DELETE {sub}.cobot.me/api/time_passes/:id (scope write_time_passes): la app borra los pases ya gastados.
+//  - POST {sub}.cobot.me/api/subscriptions (scope write_subscriptions): avisos de compra (ver cobot-subscribe.js).
 //  Los time passes no existen en la API 2; por eso se usa la API 1.
+//  Nunca se usa el fichaje de Cobot (work_sessions / check_ins): gasta un pase entero por día y elige él cuál.
 // Las rutas se pueden sobrescribir por variables de entorno sin tocar código.
 //
 // Minimización de datos: Cobot devuelve nombre/email en /user. Este módulo extrae SOLO el id de
@@ -31,11 +34,22 @@ export function createCobot(cfg = {}) {
   if (mode === 'mock') {
     const file = cfg.mockFile ?? env('COBOT_MOCK_FILE', new URL('../data/mock-passes.json', import.meta.url));
     const data = JSON.parse(readFileSync(file, 'utf8'));
+    const deleted = new Set();
     return {
       mode,
       authorizeUrl: (state, redirect) => `/auth/dev-login?state=${encodeURIComponent(state)}&redirect=${encodeURIComponent(redirect)}`,
       async membershipIdFromCode(code) { return code; }, // en mock el "code" es el member id
-      async listPasses(memberId) { return data[memberId] ?? []; },
+      // Como Cobot: un registro por pase. { count: 10 } se expande a 10 pases.
+      async listPasses(memberId) {
+        return (data[memberId] ?? []).flatMap((p) => {
+          if (p.count == null) return [p];
+          const whole = Math.floor(p.count), out = [];
+          for (let i = 0; i < whole; i++) out.push({ ...p, id: `${p.id}-${i}`, units: 1, count: undefined });
+          if (p.count > whole) out.push({ ...p, id: `${p.id}-r`, units: p.count - whole, count: undefined });
+          return out;
+        }).filter((p) => !deleted.has(p.id));
+      },
+      async deletePass(id) { deleted.add(id); },
     };
   }
 
@@ -77,5 +91,17 @@ export function createCobot(cfg = {}) {
         validUntil: day(p.expires_at, '9999-12-31'),
       }));
     },
+    async deletePass(id) {
+      const r = await fetch(`https://${sub}.cobot.me/api/time_passes/${encodeURIComponent(id)}`, {
+        method: 'DELETE', headers: { authorization: `Bearer ${spaceToken}` },
+      });
+      if (r.status === 404) return; // ya no existe: el objetivo está cumplido
+      if (!r.ok) throw new Error(`Cobot delete ${r.status}`);
+    },
   };
+}
+
+// Cuerpo de un aviso de Cobot: {"url": "https://<sub>.cobot.me/api/memberships/<id>"} -> id
+export function membershipIdFromUrl(body) {
+  try { return /\/api\/memberships\/([^/?#"]+)/.exec(JSON.parse(body).url)?.[1] ?? null; } catch { return null; }
 }

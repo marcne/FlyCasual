@@ -110,7 +110,8 @@ export function computeBalance(passes, charges, today) {
   }
   const active = pool.filter((p) => today >= p.validFrom && today <= p.validUntil && p.remaining > 0);
   const remaining = active.reduce((s, p) => s + p.remaining, 0) - overdraft;
-  return { remaining: round2(remaining), overdraft: round2(overdraft), nextPass: active[0] || null };
+  return { remaining: round2(remaining), overdraft: round2(overdraft), nextPass: active[0] || null,
+    perPass: pool.map((p) => ({ id: p.id, units: p.units, remaining: round2(p.remaining) })) };
 }
 
 /** Semáforo. warn = umbral en días (por defecto 3). */

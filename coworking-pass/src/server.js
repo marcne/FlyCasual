@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createHmac, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { openDb } from './db.js';
-import { createCobot } from './cobot.js';
+import { createCobot, membershipIdFromUrl } from './cobot.js';
 import { createService } from './service.js';
 import { renderResult, renderMessage, renderKiosk, renderAdmin } from './views.js';
 import { localParts } from './time.js';
@@ -14,6 +14,7 @@ const BASE_URL = env('BASE_URL', `http://localhost:${PORT}`);
 const SECRET = env('APP_SECRET', '');
 const KIOSK_KEY = env('KIOSK_KEY', '');
 const ADMIN_KEY = env('ADMIN_KEY', '');
+const WEBHOOK_SECRET = env('COBOT_WEBHOOK_SECRET', '');
 const REQUIRE_ROTATING_QR = env('REQUIRE_ROTATING_QR', 'true') === 'true';
 const QR_WINDOW_S = 30;
 
@@ -76,7 +77,9 @@ async function handle(req, res) {
     const member = memberFromDevice(req);
     if (!member) return startLogin(res, `/scan?g=${encodeURIComponent(grant())}`);
     const result = await svc.scan(member);
-    return send(res, 200, renderResult(result, config));
+    send(res, 200, renderResult(result, config));
+    svc.processOutbox().catch((e) => console.error('outbox', e.message));
+    return;
   }
 
   if (url.pathname === '/auth/callback') {
@@ -138,7 +141,20 @@ async function handle(req, res) {
         ...rows.map((r) => [r.member_id, r.day, r.product_id, r.units, `"${r.reason ?? ''}"`, fmt(r.first_in), fmt(r.last_out), r.auto ? 1 : 0].join(','))].join('\n');
       return send(res, 200, csv, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename=consumos-${from}.csv` });
     }
-    return send(res, 200, renderAdmin(rows, from, q.get('key'), config.space.timezone));
+    const outbox = db.prepare("SELECT status, COUNT(*) n FROM cobot_outbox GROUP BY status").all();
+    const failed = db.prepare("SELECT pass_id, member_id, attempts, last_error FROM cobot_outbox WHERE status = 'failed' OR (status = 'pending' AND attempts > 0) ORDER BY created_at").all();
+    return send(res, 200, renderAdmin(rows, from, q.get('key'), config.space.timezone, { outbox, failed }));
+  }
+
+  // Avisos de Cobot (membership_added_time_passes / membership_removed_time_passes).
+  // Cobot no firma los avisos: el secreto va en la ruta. El cuerpo solo trae la URL de la membresía.
+  if (req.method === 'POST' && url.pathname.startsWith('/cobot/webhook/')) {
+    if (!WEBHOOK_SECRET || !keyOk(url.pathname.slice('/cobot/webhook/'.length), WEBHOOK_SECRET)) return send(res, 403, 'Forbidden');
+    const body = await readBody(req, 4096);
+    const memberId = membershipIdFromUrl(body);
+    send(res, 200, 'ok', { 'content-type': 'text/plain' });
+    if (memberId) svc.refreshMember(memberId).catch((e) => console.error('webhook', e.message));
+    return;
   }
 
   if (url.pathname === '/health') return send(res, 200, 'ok', { 'content-type': 'text/plain' });
@@ -149,6 +165,14 @@ function startLogin(res, next) {
   const state = randomBytes(16).toString('base64url');
   return redirect(res, cobot.authorizeUrl(state, `${BASE_URL}/auth/callback`), { 'set-cookie': setCookie('st', sign(`${state}|${next}`), 900) });
 }
+function readBody(req, max) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => { data += c; if (data.length > max) { reject(new Error('body too large')); req.destroy(); } });
+    req.on('end', () => resolve(data));
+    req.on('error', reject);
+  });
+}
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 createServer((req, res) => handle(req, res).catch((e) => {
@@ -156,5 +180,6 @@ createServer((req, res) => handle(req, res).catch((e) => {
   send(res, 500, renderMessage('Error', 'Algo ha fallado. Avisa en recepción.', 'red'));
 })).listen(PORT, () => console.log(`coworking-pass en ${BASE_URL} (Cobot: ${cobot.mode})`));
 
-// Cierre automático: barrido cada 5 min (además del cierre perezoso en cada escaneo).
+// Cierre automático cada 5 min (además del cierre perezoso en cada escaneo) y cola hacia Cobot cada minuto.
 setInterval(() => { try { const n = svc.autoClose(); if (n) console.log(`auto-checkout: ${n}`); } catch (e) { console.error(e); } }, 5 * 60_000).unref();
+setInterval(() => { svc.processOutbox().then((n) => n && console.log(`cobot: ${n} pases borrados`)).catch((e) => console.error(e)); }, 60_000).unref();

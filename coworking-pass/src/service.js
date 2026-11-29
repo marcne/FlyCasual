@@ -36,9 +36,11 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
         if (!seen.has(r.id)) db.prepare('UPDATE passes SET gone_at = ? WHERE id = ?').run(today, r.id);
       }
     }
+    // Si lo borró la propia app (porque ya estaba gastado) conserva su vigencia: cubre sus cargos.
+    // Si desapareció por otro motivo (lo quitó un admin, caducó), pierde lo que le quedaba.
     return db.prepare('SELECT * FROM passes WHERE member_id = ?').all(memberId).map((r) => ({
       id: r.id, productId: r.product_id, units: r.units, validFrom: r.valid_from,
-      validUntil: r.gone_at && prevDay(r.gone_at) < r.valid_until ? prevDay(r.gone_at) : r.valid_until,
+      validUntil: r.gone_at && !r.deleted_by_app && prevDay(r.gone_at) < r.valid_until ? prevDay(r.gone_at) : r.valid_until,
     }));
   }
 
@@ -65,6 +67,52 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
     return { ...priced, units, product };
   }
 
+  /**
+   * Pone en cola el borrado en Cobot de los pases ya gastados del todo.
+   * Solo cuenta días sin nadie dentro: el cargo provisional de quien está dentro aún puede bajar.
+   */
+  async function syncConsumed(memberId) {
+    if (!space.cobotDeleteConsumedPasses || !cobot.deletePass) return 0;
+    const today = localParts(now(), tz).day;
+    const passes = await passesFor(memberId);
+    const openDays = new Set(db.prepare('SELECT DISTINCT day FROM visits WHERE member_id = ? AND check_out IS NULL').all(memberId).map((r) => r.day));
+    const final = charges(memberId).filter((c) => !openDays.has(c.day));
+    const { perPass } = computeBalance(passes, final, today);
+    const live = new Set(db.prepare('SELECT id FROM passes WHERE member_id = ? AND gone_at IS NULL AND deleted_by_app = 0').all(memberId).map((r) => r.id));
+    const enqueue = db.prepare('INSERT OR IGNORE INTO cobot_outbox (pass_id, member_id, next_try, created_at) VALUES (?,?,?,?)');
+    let n = 0;
+    for (const p of perPass) {
+      if (p.units > 0 && p.remaining <= 0 && live.has(p.id)) n += enqueue.run(p.id, memberId, now(), now()).changes;
+    }
+    return n;
+  }
+
+  /** Ejecuta la cola contra Cobot. Reintentos con espera creciente; tras 10 fallos queda en 'failed' para revisión. */
+  async function processOutbox() {
+    const rows = db.prepare("SELECT * FROM cobot_outbox WHERE status = 'pending' AND next_try <= ? ORDER BY created_at LIMIT 50").all(now());
+    let ok = 0;
+    for (const r of rows) {
+      try {
+        await cobot.deletePass(r.pass_id);
+        db.prepare("UPDATE cobot_outbox SET status = 'done', done_at = ?, last_error = NULL WHERE pass_id = ?").run(now(), r.pass_id);
+        db.prepare('UPDATE passes SET deleted_by_app = 1 WHERE id = ?').run(r.pass_id);
+        audit(r.member_id, 'cobot_pass_deleted', { pass: r.pass_id });
+        ok++;
+      } catch (e) {
+        const attempts = r.attempts + 1;
+        db.prepare('UPDATE cobot_outbox SET attempts = ?, last_error = ?, next_try = ?, status = ? WHERE pass_id = ?')
+          .run(attempts, String(e.message), now() + Math.min(3600_000, 60_000 * 2 ** attempts), attempts >= 10 ? 'failed' : 'pending', r.pass_id);
+      }
+    }
+    return ok;
+  }
+
+  /** Aviso de Cobot (compra o retirada de pases): refresca la caché local de ese miembro. */
+  async function refreshMember(memberId) {
+    await passesFor(memberId);
+    audit(memberId, 'cobot_webhook_refresh');
+  }
+
   /** Cierra visitas abiertas de días pasados, o de hoy si ya pasó la hora de cierre. */
   function autoClose(memberId = null) {
     const today = localParts(now(), tz).day;
@@ -72,15 +120,18 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
       ? db.prepare('SELECT * FROM visits WHERE check_out IS NULL AND member_id = ?').all(memberId)
       : db.prepare('SELECT * FROM visits WHERE check_out IS NULL').all();
     let closed = 0;
+    const touched = new Set();
     for (const v of rows) {
       const closeMs = localToMs(v.day, space.closeTime, tz);
       if (v.day < today || now() >= closeMs) {
         db.prepare('UPDATE visits SET check_out = ?, auto_closed = 1 WHERE id = ?').run(Math.max(closeMs, v.check_in), v.id);
         recomputeDay(v.member_id, v.day);
+        touched.add(v.member_id);
         audit(v.member_id, 'auto_checkout', { visit: v.id, day: v.day });
         closed++;
       }
     }
+    for (const m of touched) syncConsumed(m).catch((e) => audit(m, 'sync_error', { error: String(e.message) }));
     return closed;
   }
 
@@ -110,6 +161,7 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
       db.prepare('UPDATE visits SET check_out = ? WHERE id = ?').run(t, open.id);
       const r = recomputeDay(memberId, open.day);
       audit(memberId, 'check_out', { visit: open.id, units: r?.units, reason: r?.reason });
+      await syncConsumed(memberId);
       const s = await status(memberId);
       return { action: 'check_out', ...view(s), dayUnits: r?.units, reason: r?.reason, message: `Salida registrada. Consumo de hoy: ${fmtUnits(r?.units)}.` };
     }
@@ -142,7 +194,7 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
     return { action: 'check_in', ...view(after), message: msg };
   }
 
-  return { scan, status, autoClose, recomputeDay };
+  return { scan, status, autoClose, recomputeDay, syncConsumed, processOutbox, refreshMember };
 }
 
 const prevDay = (d) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);

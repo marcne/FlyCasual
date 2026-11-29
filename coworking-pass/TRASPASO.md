@@ -25,6 +25,18 @@ Documento para continuar el trabajo en otra sesión. Complementa el README; no l
 4. "**Añade un campo minutos de cortesía**". Hecho: `courtesyMinutes`, puesto en 15 (valor que propuse yo; Marc no dio cifra).
 5. "**Cuando alguien compra una franja horaria puede entrar y salir sin que se le cobre nada extra**". Hecho: volver a entrar en una franja ya pagada no cuesta nada, aunque no le quede saldo. Entrar en una franja nueva cuesta medio día más y se deniega si no hay saldo.
 
+## 2 bis. Decisiones del 29-11 por la tarde
+
+Contexto que dio Marc: el espacio tiene problemas para que los pases de Cobot funcionen bien, y dificultades para configurar medios días y horas. "Todo pasa por integrar con unify" (UniFi) y el espacio no lo hará salvo que sea más fácil que el QR.
+
+Plan de Marc: "manejar todo en la app que estamos creando: quién y cuándo entra, comunicarle a Cobot los consumos y que las compras se hagan allí para evitar tener datos confidenciales o restringirlo al máximo".
+
+- Le dije que UniFi **no** es más fácil que el QR para medir consumo: suele registrar solo entradas (sin salida no hay ajuste de medio día), obliga a dar de alta a cada miembro con nombre y credencial en otro sistema, y requiere hardware. Solo tendría sentido combinado (QR verde → la app abre la puerta) si ya hubiera UniFi Access instalado.
+- **¿Hay UniFi Access instalado?** "No". Descartado.
+- **¿Borrar en Cobot los pases ya gastados?** "Ok". Implementado (ver README, "Consumos de vuelta a Cobot").
+- **¿Bonos de horas?** "Hoy no, quizá en el futuro". No implementado; sería un tipo de producto nuevo que consume por minutos.
+- Pendiente de decidir: crear un cargo puntual en Cobot si alguien gasta más de lo que tiene (habría que fijar precio). También el campo personalizado con el saldo exacto ("6,5 días") en la membresía, que propuse como complemento y no se ha implementado.
+
 ## 3. Cómo quedó resuelto (lo esencial)
 
 - **Identificación**: login OAuth con Cobot la primera vez. Se guarda solo el ID de membresía y un hash del token de una cookie de 1 año en el móvil. Luego basta escanear.
@@ -48,7 +60,7 @@ Documento para continuar el trabajo en otra sesión. Complementa el README; no l
 - **Cobot real**: nada probado todavía. Falta:
   - El **subdominio** del espacio (`xxx.cobot.me`). No lo sé.
   - Los **nombres exactos de los productos flexibles** en Cobot, para rellenar `cobotMatch`. No los sé; los de `config/products.json` ("Bono 10 días", "Pase de día") son de ejemplo.
-  - **Registrar la app** en https://dev.cobot.me/oauth2_clients con scopes `read_user read_time_passes`. Marc decidió no registrar aún. «Main Application URL» rechazó localhost; propuesta: `https://example.com` y `https://example.com/auth/callback` solo para obtener el token de prueba de admin.
+  - **Registrar la app** en https://dev.cobot.me/oauth2_clients. Scopes: `read_user` para el login de miembros y, para el token de admin, `read_time_passes write_time_passes write_subscriptions`. Marc decidió no registrar aún. «Main Application URL» rechazó localhost; propuesta: `https://example.com` y `https://example.com/auth/callback` solo para obtener el token de prueba de admin.
   - Con el token de prueba: llamar a `time_passes/unused` de un miembro de prueba y comprobar los campos reales.
 - **Publicación**: nunca se habló de servidor ni de dominio. Requisitos: Node 22.13 o superior, HTTPS (cookie segura y OAuth), disco persistente para SQLite (`DB_PATH`) y una única instancia (hay un barrido cada 5 min para los cierres automáticos). Para probar el login desde el móvil sin desplegar, un túnel HTTPS (cloudflared o ngrok).
 - **Repositorio**: el código está en `marcne/FlyCasual`, un proyecto de Unity sin relación, porque era el único disponible en la sesión. Conviene moverlo a un repositorio propio.
@@ -79,12 +91,16 @@ Documento para continuar el trabajo en otra sesión. Complementa el README; no l
   - Cada registro es **un pase**: `id`, `name`, `created_at`, `expires_at` (null si lo compró el miembro; con fecha si viene incluido en el plan cada semana o mes), `used_at`, `timespans` / `parsed_timespans` (horas o duración en que vale el pase, por ejemplo "9-5pm" o "1h").
   - Fechas con formato `"2010/01/01 00:00:00 +0000"`.
 - **Consecuencia de diseño**: Cobot solo lista los pases **no usados**; los caducados desaparecen. Por eso la app guarda su propia copia de cada pase visto (tabla `passes`). Un pase que desaparece antes de caducar pierde lo que le quedaba. Si Cobot no responde en la puerta, se usa el último saldo conocido.
+- Avisos (webhooks): existen `membership_added_time_passes` (compra, asignación por admin o pases incluidos en el plan) y `membership_removed_time_passes` (retirada por admin). El cuerpo es solo `{"url": ".../api/memberships/<id>"}`. Alta con `POST /api/subscriptions` (scope `write_subscriptions`); 409 si ya existe.
+- `DELETE /api/time_passes/:id` (scope `write_time_passes`) borra un pase. Es lo que usa la app para devolver el consumo a Cobot.
+- Cargos puntuales: `POST /api/memberships/:id/charges` (scope `write_charges`). Útil si algún día se cobra el consumo por encima del saldo.
+- Campos personalizados por membresía (`read_custom_fields` / `write_custom_fields`). Útil para mostrar al equipo el saldo exacto.
 - **Riesgo**: Cobot tiene fichaje propio (`POST /api/memberships/:id/work_sessions`, o `/api/check_ins` con credenciales) que **gasta un pase automáticamente**. Si alguien del equipo ficha desde Cobot, ese pase desaparece sin pasar por la app y el consumo se descuenta dos veces. Regla: no usar nunca el fichaje de Cobot.
 - **Idea no implementada**: los pases de Cobot ya traen `timespans`. Si en Cobot se vendieran pases de "mañana 9-14" y "tarde 14-19", podrían leerse de ahí en lugar de configurarlos a mano. No lo propuse a Marc.
 
 ## 7. Estado del código
 
-- Rama `claude/ecstatic-darwin-q8kogi`, carpeta `coworking-pass/`. Node 22.13 o superior, sin dependencias. `npm test`: 34 pruebas en verde.
+- Rama `claude/ecstatic-darwin-q8kogi`, carpeta `coworking-pass/`. Node 22.13 o superior, sin dependencias. `npm test`: 40 pruebas en verde.
 - `src/cobot.js` es el único punto de contacto con Cobot; las URL y el scope se pueden cambiar por variables de entorno (`COBOT_*`).
 - Entorno en la nube creado para esta sesión: "coworking-pass", con acceso a `www.cobot.me`, `dev.cobot.me` y `api.cobot.me`. Para llamar al espacio real hay que añadir `<subdominio>.cobot.me`.
 - La sesión del Mac ya probó el recorrido completo en modo `mock` (verde, naranja, rojo, salida, doble escaneo, QR caducado, `/kiosk` y `/admin`) sin incidencias.
