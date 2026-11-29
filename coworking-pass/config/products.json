@@ -1,0 +1,37 @@
+{
+  "_comment": "Reglas de consumo por producto. 'cobotMatch' enlaza el pase de Cobot (por nombre o id de plan) con estas reglas. Las unidades se expresan en días (0.5 = medio día).",
+  "space": {
+    "timezone": "Europe/Madrid",
+    "openTime": "08:00",
+    "closeTime": "19:00",
+    "warnThresholdDays": 3,
+    "doubleScanGuardMinutes": 2
+  },
+  "products": [
+    {
+      "id": "bono10-medios",
+      "name": "Bono 10 días (admite medios días)",
+      "cobotMatch": ["Bono 10 días", "10-day pass"],
+      "unitsPerPass": 1,
+      "allowsHalfDay": true,
+      "granularityMinutes": 1,
+      "shortStayMaxMinutes": 120,
+      "bandToleranceMinutes": 0,
+      "bands": [
+        { "name": "mañana", "start": "09:00", "end": "14:00" },
+        { "name": "tarde",  "start": "14:00", "end": "19:00" }
+      ]
+    },
+    {
+      "id": "pase-dia",
+      "name": "Pase de día",
+      "cobotMatch": ["Pase de día", "Day pass"],
+      "unitsPerPass": 1,
+      "allowsHalfDay": false,
+      "granularityMinutes": 1,
+      "shortStayMaxMinutes": 0,
+      "bandToleranceMinutes": 0,
+      "bands": []
+    }
+  ]
+}

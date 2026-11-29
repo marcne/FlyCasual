@@ -1,0 +1,13 @@
+{
+  "name": "coworking-pass",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Control de bonos y pases de día con fichaje por QR, integrado con Cobot",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "COBOT_MODE=mock node src/server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "_comment": "Solo para COBOT_MODE=mock. Simula los pases que Cobot devolvería por ID de miembro.",
+  "m-demo-1": [
+    { "id": "tp1", "cobotName": "Bono 10 días", "count": 10, "validFrom": "2026-01-01", "validUntil": "2027-12-31" }
+  ],
+  "m-demo-2": [
+    { "id": "tp2", "cobotName": "Pase de día", "count": 2, "validFrom": "2026-01-01", "validUntil": "2027-12-31" }
+  ],
+  "m-demo-3": []
+}
