@@ -32,35 +32,54 @@ const overlap = (a, b) => Math.max(0, Math.min(a.end, b.end) - Math.max(a.start,
  *  1. Sin visitas -> 0.
  *  2. Producto sin medio día -> 1 día.
  *  3. Estancia total <= shortStayMaxMinutes -> 0.5 aunque cruce franjas (el "bloqueo" de 2 h).
- *  4. Si no: 0.5 por cada franja tocada más de bandToleranceMinutes, con tope de 1 día.
+ *  4. Si no: 0.5 por cada franja usada más de courtesyMinutes (minutos de cortesía), tope 1 día.
  *  5. Estancia fuera de toda franja -> 0.5 (mínimo facturable).
  * Las visitas se agregan por día: salir a comer y volver no genera dos cobros.
+ * Devuelve también `bought`: franjas ya pagadas, en las que se puede entrar y salir sin coste extra.
  */
+export const courtesyOf = (product) => product.courtesyMinutes ?? product.bandToleranceMinutes ?? 0;
+
 export function priceDay(intervals, product) {
   const merged = mergeIntervals(intervals);
-  if (merged.length === 0) return { units: 0, minutes: 0, bandsUsed: [], reason: 'sin visitas' };
+  const bands = product.bands || [];
+  if (merged.length === 0) return { units: 0, minutes: 0, bandsUsed: [], bought: [], reason: 'sin visitas' };
 
   const g = Math.max(1, product.granularityMinutes || 1);
   const rawMinutes = merged.reduce((s, i) => s + (i.end - i.start), 0);
   const minutes = Math.ceil(rawMinutes / g) * g;
 
-  if (!product.allowsHalfDay) return { units: 1, minutes, bandsUsed: [], reason: 'producto de día completo' };
+  const tol = courtesyOf(product);
+  const overlaps = bands.map((b) => {
+    const band = { start: toMin(b.start), end: toMin(b.end) };
+    return { name: b.name, overlap: merged.reduce((s, i) => s + overlap(i, band), 0) };
+  });
+  const bandsUsed = overlaps.filter((o) => o.overlap > tol).map((o) => o.name);
+  const top = [...overlaps].sort((a, b) => b.overlap - a.overlap)[0];
+  const halfBought = bandsUsed.length ? [bandsUsed.length === 1 ? bandsUsed[0] : top.name] : top?.overlap > 0 ? [top.name] : [];
+  const all = bands.map((b) => b.name);
+
+  if (!product.allowsHalfDay) return { units: 1, minutes, bandsUsed, bought: all, reason: 'producto de día completo' };
 
   if (product.shortStayMaxMinutes > 0 && minutes <= product.shortStayMaxMinutes) {
-    return { units: 0.5, minutes, bandsUsed: [], reason: `estancia corta (<= ${product.shortStayMaxMinutes} min)` };
+    return { units: 0.5, minutes, bandsUsed, bought: halfBought, reason: `estancia corta (<= ${product.shortStayMaxMinutes} min)` };
   }
-
-  const tol = product.bandToleranceMinutes || 0;
-  const bandsUsed = (product.bands || [])
-    .filter((b) => {
-      const band = { start: toMin(b.start), end: toMin(b.end) };
-      return merged.reduce((s, i) => s + overlap(i, band), 0) > tol;
-    })
-    .map((b) => b.name);
-
-  if (bandsUsed.length === 0) return { units: 0.5, minutes, bandsUsed, reason: 'fuera de franjas: mínimo medio día' };
+  if (bandsUsed.length === 0) return { units: 0.5, minutes, bandsUsed, bought: halfBought, reason: 'mínimo medio día' };
   const units = Math.min(1, 0.5 * bandsUsed.length);
-  return { units, minutes, bandsUsed, reason: units === 1 ? 'dos franjas' : 'una franja' };
+  return { units, minutes, bandsUsed, bought: units === 1 ? all : bandsUsed, reason: units === 1 ? 'dos franjas' : 'una franja' };
+}
+
+/**
+ * Coste adicional de entrar ahora, dado lo ya consumido hoy (visitas cerradas).
+ * Si la franja actual ya está pagada, entrar y salir no cuesta nada extra.
+ */
+export function marginalOnEntry(closedIntervals, entryMin, product) {
+  if (!product.allowsHalfDay) return closedIntervals.length ? 0 : 1;
+  const p = priceDay(closedIntervals, product);
+  if (p.units === 0) return 0.5;
+  if (p.units >= 1) return 0;
+  const band = (product.bands || []).find((b) => entryMin >= toMin(b.start) && entryMin < toMin(b.end));
+  if (!band || p.bought.includes(band.name)) return 0;
+  return Math.min(0.5, 1 - p.units);
 }
 
 // Consumo provisional que se descuenta al entrar.

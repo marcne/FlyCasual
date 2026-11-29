@@ -16,7 +16,7 @@
       "allowsHalfDay": true,
       "granularityMinutes": 1,
       "shortStayMaxMinutes": 120,
-      "bandToleranceMinutes": 0,
+      "courtesyMinutes": 15,
       "bands": [
         { "name": "mañana", "start": "09:00", "end": "14:00" },
         { "name": "tarde",  "start": "14:00", "end": "19:00" }
@@ -30,7 +30,7 @@
       "allowsHalfDay": false,
       "granularityMinutes": 1,
       "shortStayMaxMinutes": 0,
-      "bandToleranceMinutes": 0,
+      "courtesyMinutes": 15,
       "bands": []
     }
   ]

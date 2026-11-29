@@ -100,3 +100,33 @@ test('fuera de horario: no entra', async () => {
   set('2026-11-30', '19:30');
   assert.equal((await svc.scan('m1')).action, 'closed');
 });
+
+test('franja comprada: entra y sale varias veces sin coste extra, aunque no quede saldo', async () => {
+  const { svc, set } = setup({ m1: [{ id: 'p', cobotName: 'Bono 10 días', count: 0.5, validFrom: '2026-01-01', validUntil: '2027-12-31' }] });
+  set('2026-11-30', '09:00'); await svc.scan('m1');
+  set('2026-11-30', '10:00'); await svc.scan('m1');
+  set('2026-11-30', '11:00');
+  let r = await svc.scan('m1');
+  assert.equal(r.action, 'check_in'); assert.match(r.message, /sin coste extra/);
+  set('2026-11-30', '13:30');
+  r = await svc.scan('m1');
+  assert.equal(r.dayUnits, 0.5); assert.equal(r.remaining, 0);
+  set('2026-11-30', '15:00'); // franja de tarde no pagada y sin saldo
+  assert.equal((await svc.scan('m1')).action, 'denied');
+});
+
+test('reentrada por la tarde con saldo: se descuenta medio día más al entrar', async () => {
+  const { svc, set } = setup(bono(10));
+  set('2026-11-30', '09:00'); await svc.scan('m1');
+  set('2026-11-30', '12:00'); await svc.scan('m1');
+  set('2026-11-30', '15:00');
+  const r = await svc.scan('m1');
+  assert.equal(r.remaining, 9); assert.match(r.message, /medio día más/);
+});
+
+test('cortesía 15 (config): 9:00-14:10 = medio día', async () => {
+  const { svc, set } = setup(bono(10));
+  set('2026-11-30', '09:00'); await svc.scan('m1');
+  set('2026-11-30', '14:10');
+  assert.equal((await svc.scan('m1')).dayUnits, 0.5);
+});

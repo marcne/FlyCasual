@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { priceDay, computeBalance, trafficLight, toMin } from '../src/pricing.js';
+import { priceDay, marginalOnEntry, computeBalance, trafficLight, toMin } from '../src/pricing.js';
 
 const half = {
-  allowsHalfDay: true, granularityMinutes: 1, shortStayMaxMinutes: 120, bandToleranceMinutes: 0,
+  allowsHalfDay: true, granularityMinutes: 1, shortStayMaxMinutes: 120, courtesyMinutes: 0,
   bands: [{ name: 'mañana', start: '09:00', end: '14:00' }, { name: 'tarde', start: '14:00', end: '19:00' }],
 };
 const iv = (a, b) => ({ start: toMin(a), end: toMin(b) });
@@ -21,7 +21,7 @@ test('dos visitas cortas en la misma franja = medio día', () =>
   assert.equal(priceDay([iv('09:00', '10:00'), iv('11:00', '13:00')], half).units, 0.5));
 test('nunca más de 1 día', () => assert.equal(priceDay([iv('08:00', '19:00')], half).units, 1));
 test('tolerancia: 9:00-14:15 con 20 min de cortesía = medio día', () =>
-  assert.equal(priceDay([iv('09:00', '14:15')], { ...half, bandToleranceMinutes: 20 }).units, 0.5));
+  assert.equal(priceDay([iv('09:00', '14:15')], { ...half, courtesyMinutes: 20 }).units, 0.5));
 test('producto sin medio día = 1', () =>
   assert.equal(priceDay([iv('10:00', '10:30')], { ...half, allowsHalfDay: false }).units, 1));
 test('granularidad redondea hacia arriba', () =>
@@ -45,4 +45,23 @@ test('semáforo', () => {
   assert.equal(trafficLight(0.5, 0.5), 'orange');
   assert.equal(trafficLight(0, 0.5), 'red');
   assert.equal(trafficLight(0.5, 1), 'red');
+});
+
+test('cortesía de 15: 9:00-14:15 = medio día; 9:00-14:16 = día completo', () => {
+  const c = { ...half, courtesyMinutes: 15 };
+  assert.equal(priceDay([iv('09:00', '14:15')], c).units, 0.5);
+  assert.equal(priceDay([iv('09:00', '14:16')], c).units, 1);
+});
+test('cortesía por delante: 13:50-19:00 = medio día (tarde)', () =>
+  assert.equal(priceDay([iv('13:50', '19:00')], { ...half, courtesyMinutes: 15 }).units, 0.5));
+test('compatibilidad: bandToleranceMinutes sigue funcionando', () => {
+  const { courtesyMinutes, ...legacy } = half;
+  assert.equal(priceDay([iv('09:00', '14:15')], { ...legacy, bandToleranceMinutes: 20 }).units, 0.5);
+});
+test('reentrada en franja pagada: coste 0; en franja nueva: 0,5', () => {
+  const morning = [iv('09:00', '11:00')];
+  assert.equal(marginalOnEntry(morning, toMin('12:00'), half), 0);
+  assert.equal(marginalOnEntry(morning, toMin('15:00'), half), 0.5);
+  assert.equal(marginalOnEntry([iv('09:00', '16:00')], toMin('17:00'), half), 0);
+  assert.equal(marginalOnEntry([], toMin('09:00'), half), 0.5);
 });

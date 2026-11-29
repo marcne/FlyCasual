@@ -15,11 +15,13 @@ Control de bonos y pases de día con fichaje por QR. Cobot factura; esta app sol
 | `allowsHalfDay` | `false` = siempre 1 día |
 | `bands` | franjas (ej. mañana 09–14, tarde 14–19). Cada franja tocada = 0,5; tope 1 día |
 | `shortStayMaxMinutes` | estancias ≤ este total cuestan 0,5 aunque crucen franjas (ej. 120) |
-| `bandToleranceMinutes` | minutos de cortesía antes de contar una franja como usada |
+| `courtesyMinutes` | **minutos de cortesía**: invadir otra franja hasta este tiempo no la cobra (15 por defecto). Vale por delante y por detrás |
 | `granularityMinutes` | módulo mínimo de medición (1 = por minuto) |
 | `cobotMatch` | nombre o id de plan del pase en Cobot que activa estas reglas |
 
-Las visitas se agregan **por día**: salir a comer y volver no genera dos cobros.
+Las visitas se agregan **por día**. Una franja pagada permite entrar y salir las veces que haga falta sin coste extra; solo se cobra medio día más al entrar en una franja nueva. Si no queda saldo, se puede seguir entrando en la franja pagada pero no en una nueva.
+
+Cobot no registra fichajes: esta app es la única fuente del consumo. Quien no ficha salida se cierra a la hora de cierre (fichar es obligación del miembro).
 El saldo se reparte FIFO por caducidad de los pases; el saldo de un pase caducado se pierde.
 
 ## Seguridad e identidad

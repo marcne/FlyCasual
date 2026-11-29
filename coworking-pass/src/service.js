@@ -1,5 +1,5 @@
 // Lógica de fichaje. Sin HTTP: recibe db, adaptador Cobot, configuración y reloj inyectable.
-import { priceDay, entryUnits, computeBalance, trafficLight } from './pricing.js';
+import { priceDay, entryUnits, marginalOnEntry, computeBalance, trafficLight } from './pricing.js';
 import { localParts, localToMs } from './time.js';
 
 export function createService({ db, cobot, config, now = () => Date.now() }) {
@@ -27,6 +27,8 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
 
   const charges = (m) => db.prepare('SELECT day, units, product_id FROM day_charges WHERE member_id = ?').all(m);
   const visitsOf = (m, day) => db.prepare('SELECT * FROM visits WHERE member_id = ? AND day = ? ORDER BY check_in').all(m, day);
+  const mins = (ms) => localParts(ms, tz).minutes;
+  const closedIntervals = (vs) => vs.filter((v) => v.check_out).map((v) => ({ start: mins(v.check_in), end: mins(v.check_out) }));
   const openVisit = (m) => db.prepare('SELECT * FROM visits WHERE member_id = ? AND check_out IS NULL ORDER BY check_in DESC LIMIT 1').get(m);
 
   function recomputeDay(memberId, day, productId) {
@@ -34,15 +36,16 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
     const product = byId[prev?.product_id ?? productId];
     if (!product) return null;
     const vs = visitsOf(memberId, day);
-    const mins = (ms) => localParts(ms, tz).minutes;
-    const intervals = vs.filter((v) => v.check_out).map((v) => ({ start: mins(v.check_in), end: mins(v.check_out) }));
+    const intervals = closedIntervals(vs);
     const priced = priceDay(intervals, product);
-    const stillOpen = vs.some((v) => !v.check_out);
-    const units = stillOpen ? Math.max(priced.units, entryUnits(product)) : Math.max(priced.units, vs.length ? entryUnits(product) : 0);
+    const open = vs.find((v) => !v.check_out);
+    // Dentro: lo ya consumido + lo que cuesta la entrada actual (0 si su franja ya está pagada).
+    const units = open ? Math.min(1, priced.units + marginalOnEntry(intervals, mins(open.check_in), product)) : priced.units;
+    const stillOpen = !!open;
     db.prepare(`INSERT INTO day_charges (member_id, day, product_id, units, reason, updated_at) VALUES (?,?,?,?,?,?)
                 ON CONFLICT(member_id, day) DO UPDATE SET units = excluded.units, reason = excluded.reason, updated_at = excluded.updated_at`)
       .run(memberId, day, product.id, units, stillOpen ? 'provisional (dentro)' : priced.reason, now());
-    return { units, ...priced, product };
+    return { ...priced, units, product };
   }
 
   /** Cierra visitas abiertas de días pasados, o de hoy si ya pasó la hora de cierre. */
@@ -105,17 +108,19 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
       return { action: 'denied', ...view(s), color: 'red', message: 'No tienes ningún bono o pase activo.' };
     }
     const alreadyCharged = s.todayUnits > 0;
-    const need = alreadyCharged ? 0 : entryUnits(s.product);
-    if (s.remaining < need || s.remaining < 0) {
-      audit(memberId, 'denied', { reason: 'no_balance', remaining: s.remaining });
-      return { action: 'denied', ...view(s), color: 'red', message: 'No te quedan usos disponibles.' };
+    const need = marginalOnEntry(closedIntervals(visitsOf(memberId, today)), minutes, s.product);
+    if (need > 0 && s.remaining < need) {
+      audit(memberId, 'denied', { reason: 'no_balance', remaining: s.remaining, need });
+      return { action: 'denied', ...view(s), color: 'red', message: alreadyCharged
+        ? 'Tu franja pagada ya terminó y no te queda saldo para otra.' : 'No te quedan usos disponibles.' };
     }
 
     db.prepare('INSERT INTO visits (member_id, day, check_in) VALUES (?,?,?)').run(memberId, today, t);
     recomputeDay(memberId, today, s.product.id);
     audit(memberId, 'check_in', { product: s.product.id });
     const after = await status(memberId);
-    const msg = alreadyCharged ? 'Bienvenido de nuevo. Hoy ya tenías consumo; se ajustará al salir.'
+    const msg = need === 0 ? 'Bienvenido de nuevo. Esta franja ya está pagada: sin coste extra.'
+      : alreadyCharged ? 'Bienvenido de nuevo. Se descuenta medio día más por la nueva franja.'
       : s.product.allowsHalfDay ? 'Entrada registrada. Se descuenta medio día; se ajusta al salir.' : 'Entrada registrada. Se descuenta 1 día.';
     return { action: 'check_in', ...view(after), message: msg };
   }
