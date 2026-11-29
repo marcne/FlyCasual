@@ -130,3 +130,27 @@ test('cortesía 15 (config): 9:00-14:10 = medio día', async () => {
   set('2026-11-30', '14:10');
   assert.equal((await svc.scan('m1')).dayUnits, 0.5);
 });
+
+test('pase mensual que caduca y desaparece de Cobot: el histórico no genera descubierto', async () => {
+  const data = { m1: [{ id: 'nov', cobotName: 'Bono 10 días', units: 2, validFrom: '2026-11-01', validUntil: '2026-11-30' }] };
+  const db = openDb(':memory:');
+  let clock = at('2026-11-30', '09:00');
+  const svc = createService({ db, cobot: { listPasses: async (m) => data[m] ?? [] }, config, now: () => clock });
+  await svc.scan('m1'); clock = at('2026-11-30', '18:00'); await svc.scan('m1'); // 1 día en noviembre
+  data.m1 = [{ id: 'dic', cobotName: 'Bono 10 días', units: 2, validFrom: '2026-12-01', validUntil: '2026-12-31' }];
+  clock = at('2026-12-01', '09:00');
+  const r = await svc.scan('m1');
+  assert.equal(r.overdraft, 0); assert.equal(r.remaining, 1.5);
+});
+
+test('si Cobot falla en la puerta, se usa el último saldo conocido', async () => {
+  let fail = false;
+  const db = openDb(':memory:');
+  let clock = at('2026-11-30', '09:00');
+  const cobot = { listPasses: async () => { if (fail) throw new Error('timeout'); return bono(10).m1; } };
+  const svc = createService({ db, cobot, config, now: () => clock });
+  await svc.status('m1');
+  fail = true;
+  const r = await svc.scan('m1');
+  assert.equal(r.action, 'check_in'); assert.equal(r.remaining, 9.5);
+});

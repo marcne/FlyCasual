@@ -12,17 +12,34 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
       .run(now(), member, event, detail ? JSON.stringify(detail) : null);
 
   const matchProduct = (pass) =>
-    products.find((p) => (p.cobotMatch || []).some((m) => m === pass.cobotName || m === pass.cobotPlanId));
+    products.find((p) => (p.cobotMatch || []).some((m) => m === pass.cobotName));
 
+  // Cobot solo devuelve los pases SIN USAR: los caducados o consumidos desaparecen de la lista.
+  // Por eso se guarda localmente cada pase visto; si no, los cargos pasados quedarían sin pase
+  // que los cubra y el saldo saldría mal. Un pase que desaparece antes de caducar pierde lo que le quedaba.
   async function passesFor(memberId) {
-    const raw = await cobot.listPasses(memberId);
-    const out = [];
-    for (const p of raw) {
-      const product = matchProduct(p);
-      if (!product) { audit(memberId, 'unknown_product', { pass: p.id }); continue; }
-      out.push({ id: p.id, productId: product.id, units: p.count * (product.unitsPerPass ?? 1), validFrom: p.validFrom, validUntil: p.validUntil });
+    const today = localParts(now(), tz).day;
+    let raw = null;
+    try { raw = await cobot.listPasses(memberId); }
+    catch (e) { audit(memberId, 'cobot_error', { error: String(e.message) }); } // en la puerta: se usa la caché
+    if (raw) {
+      const seen = new Set();
+      const upsert = db.prepare(`INSERT INTO passes (id, member_id, cobot_name, product_id, units, valid_from, valid_until, first_seen, gone_at)
+        VALUES (?,?,?,?,?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET valid_until = excluded.valid_until, gone_at = NULL`);
+      for (const p of raw) {
+        const product = matchProduct(p);
+        if (!product) { audit(memberId, 'unknown_product', { pass: p.id, name: p.cobotName }); continue; }
+        seen.add(p.id);
+        upsert.run(p.id, memberId, p.cobotName, product.id, (p.units ?? p.count ?? 1) * (product.unitsPerPass ?? 1), p.validFrom, p.validUntil, now());
+      }
+      for (const r of db.prepare('SELECT id FROM passes WHERE member_id = ? AND gone_at IS NULL').all(memberId)) {
+        if (!seen.has(r.id)) db.prepare('UPDATE passes SET gone_at = ? WHERE id = ?').run(today, r.id);
+      }
     }
-    return out;
+    return db.prepare('SELECT * FROM passes WHERE member_id = ?').all(memberId).map((r) => ({
+      id: r.id, productId: r.product_id, units: r.units, validFrom: r.valid_from,
+      validUntil: r.gone_at && prevDay(r.gone_at) < r.valid_until ? prevDay(r.gone_at) : r.valid_until,
+    }));
   }
 
   const charges = (m) => db.prepare('SELECT day, units, product_id FROM day_charges WHERE member_id = ?').all(m);
@@ -128,6 +145,7 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
   return { scan, status, autoClose, recomputeDay };
 }
 
+const prevDay = (d) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const toM = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 export const fmtUnits = (u) => (u === 0.5 ? 'medio día' : u === 1 ? '1 día' : `${u} días`);
 

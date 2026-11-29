@@ -33,6 +33,18 @@ export function openDb(path) {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (member_id, day)
     );
+    CREATE TABLE IF NOT EXISTS passes (
+      id          TEXT PRIMARY KEY,         -- id del time pass en Cobot
+      member_id   TEXT NOT NULL,
+      cobot_name  TEXT NOT NULL,            -- nombre del producto (no es dato personal)
+      product_id  TEXT NOT NULL,
+      units       REAL NOT NULL,
+      valid_from  TEXT NOT NULL,
+      valid_until TEXT NOT NULL,
+      first_seen  INTEGER NOT NULL,
+      gone_at     TEXT                      -- día en que dejó de aparecer en Cobot
+    );
+    CREATE INDEX IF NOT EXISTS passes_member ON passes(member_id);
     CREATE TABLE IF NOT EXISTS audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, member_id TEXT, event TEXT NOT NULL, detail TEXT
     );

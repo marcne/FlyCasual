@@ -17,7 +17,7 @@ Control de bonos y pases de día con fichaje por QR. Cobot factura; esta app sol
 | `shortStayMaxMinutes` | estancias ≤ este total cuestan 0,5 aunque crucen franjas (ej. 120) |
 | `courtesyMinutes` | **minutos de cortesía**: invadir otra franja hasta este tiempo no la cobra (15 por defecto). Vale por delante y por detrás |
 | `granularityMinutes` | módulo mínimo de medición (1 = por minuto) |
-| `cobotMatch` | nombre o id de plan del pase en Cobot que activa estas reglas |
+| `cobotMatch` | nombre exacto del time pass en Cobot que activa estas reglas |
 
 Las visitas se agregan **por día**. Una franja pagada permite entrar y salir las veces que haga falta sin coste extra; solo se cobra medio día más al entrar en una franja nueva. Si no queda saldo, se puede seguir entrando en la franja pagada pero no en una nueva.
 
@@ -41,5 +41,13 @@ Producción: `BASE_URL` (https), `COBOT_SUBDOMAIN`, `COBOT_CLIENT_ID`, `COBOT_CL
 
 Rutas: `/kiosk?key=` (pantalla QR), `/scan` (destino del QR), `/me` (saldo), `/admin?key=` y `/admin/export.csv?key=&from=YYYY-MM-DD`.
 
-## Pendiente: verificar la API de Cobot
-`src/cobot.js` es el único punto de contacto con Cobot. Las URLs y campos (OAuth, `/api/user`, pases de la membresía) están **sin verificar** contra dev.cobot.me y se pueden sobrescribir por entorno (`COBOT_*_URL`, `COBOT_SCOPE`). Cobot devuelve nombre y email en `/user`; el adaptador extrae solo el id de membresía y descarta el resto en memoria.
+## Integración con Cobot (API 1, verificada en dev.cobot.me)
+| Uso | Endpoint | Scope | Token |
+|---|---|---|---|
+| Identificar al miembro (una vez por móvil) | `GET https://www.cobot.me/api/user` | `read_user` | el del miembro (OAuth), se descarta tras usarlo |
+| Leer sus pases | `GET https://<sub>.cobot.me/api/memberships/:id/time_passes/unused` | `read_time_passes` | uno de admin del espacio (`COBOT_SPACE_TOKEN`) |
+
+- Cobot devuelve email en `/api/user`; el adaptador (`src/cobot.js`) se queda solo con el `id` de la membresía de `COBOT_SUBDOMAIN`.
+- Cada time pass es un registro (1 pase = 1 día). Cobot solo lista los **no usados**: los caducados desaparecen. Por eso la app guarda una copia local de cada pase visto (tabla `passes`), o los consumos pasados quedarían sin pase que los cubra.
+- Si Cobot no responde en la puerta, se usa el último saldo conocido.
+- Registro de la app: https://dev.cobot.me/oauth2_clients, con `redirect_uri` = `<BASE_URL>/auth/callback`.

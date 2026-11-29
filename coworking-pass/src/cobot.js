@@ -1,9 +1,11 @@
 // Adaptador de Cobot. ÚNICO punto de contacto con Cobot: si la API real difiere, solo cambia este fichero.
 //
-// PENDIENTE DE VERIFICAR contra https://dev.cobot.me (no accesible desde el entorno de desarrollo):
-//  - URLs OAuth y scopes exactos
-//  - endpoint del usuario actual y forma del array de membresías
-//  - endpoint y campos de los pases (time passes) de una membresía
+// Verificado contra https://dev.cobot.me (API 1, 29-11-2026):
+//  - OAuth: www.cobot.me/oauth/authorize y /oauth/access_token. Los tokens no caducan.
+//  - GET www.cobot.me/api/user (scope read_user) -> { id, email, memberships: [{ id, space_subdomain, ... }] }
+//  - GET {sub}.cobot.me/api/memberships/:id/time_passes/unused (scope read_time_passes, token de admin)
+//    -> [{ id, name, created_at, expires_at, used_at, timespans }]  Un registro = un pase.
+//  Los time passes no existen en la API 2; por eso se usa la API 1.
 // Las rutas se pueden sobrescribir por variables de entorno sin tocar código.
 //
 // Minimización de datos: Cobot devuelve nombre/email en /user. Este módulo extrae SOLO el id de
@@ -19,12 +21,12 @@ export function createCobot(cfg = {}) {
     authorize: env('COBOT_AUTHORIZE_URL', 'https://www.cobot.me/oauth/authorize'),
     token: env('COBOT_TOKEN_URL', 'https://www.cobot.me/oauth/access_token'),
     user: env('COBOT_USER_URL', 'https://www.cobot.me/api/user'),
-    passes: env('COBOT_PASSES_URL', `https://${sub}.cobot.me/api/memberships/{membership_id}/time_passes`),
+    passes: env('COBOT_PASSES_URL', `https://${sub}.cobot.me/api/memberships/{membership_id}/time_passes/unused`),
   };
   const clientId = env('COBOT_CLIENT_ID', '');
   const clientSecret = env('COBOT_CLIENT_SECRET', '');
   const scope = env('COBOT_SCOPE', 'read_user');
-  const spaceToken = env('COBOT_SPACE_TOKEN', ''); // token de admin del espacio para leer pases
+  const spaceToken = env('COBOT_SPACE_TOKEN', ''); // token de admin del espacio, scope read_time_passes
 
   if (mode === 'mock') {
     const file = cfg.mockFile ?? env('COBOT_MOCK_FILE', new URL('../data/mock-passes.json', import.meta.url));
@@ -56,7 +58,7 @@ export function createCobot(cfg = {}) {
       if (!ur.ok) throw new Error(`Cobot user ${ur.status}`);
       const user = await ur.json();
       // Solo la membresía de NUESTRO espacio. Todo lo demás se descarta aquí.
-      const m = (user.memberships || []).find((x) => x.space_subdomain === sub || x.space_link?.includes(`${sub}.cobot.me`));
+      const m = (user.memberships || []).find((x) => x.space_subdomain === sub);
       return m ? String(m.id) : null;
     },
     async listPasses(memberId) {
@@ -65,14 +67,14 @@ export function createCobot(cfg = {}) {
       });
       if (!r.ok) throw new Error(`Cobot passes ${r.status}`);
       const raw = await r.json();
-      // Normalización defensiva: solo producto, cantidad y vigencia.
-      return raw.map((p) => ({
+      // Solo producto y vigencia. Fechas Cobot: "2010/01/01 00:00:00 +0000".
+      const day = (v, d) => (v ? String(v).slice(0, 10).replaceAll('/', '-') : d);
+      return raw.filter((p) => !p.used_at).map((p) => ({
         id: String(p.id),
-        cobotName: p.name ?? p.time_pass_plan?.name ?? p.plan?.name ?? '',
-        cobotPlanId: String(p.time_pass_plan_id ?? p.plan_id ?? p.plan?.id ?? ''),
-        count: Number(p.count ?? p.amount ?? 1),
-        validFrom: (p.valid_from ?? p.created_at ?? '1970-01-01').slice(0, 10),
-        validUntil: (p.valid_until ?? p.expires_at ?? '9999-12-31').slice(0, 10),
+        cobotName: p.name ?? '',
+        units: 1,
+        validFrom: day(p.created_at, '1970-01-01'),
+        validUntil: day(p.expires_at, '9999-12-31'),
       }));
     },
   };
