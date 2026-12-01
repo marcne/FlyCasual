@@ -1,4 +1,4 @@
-# Traspaso de coworking-pass (sesión en la nube, 29-11-2026)
+# Traspaso de coworking-pass (sesión en la nube, actualizado 01-12-2026)
 
 Documento para continuar el trabajo en otra sesión. Complementa el README; no lo repite salvo donde hace falta. No contiene claves ni contraseñas.
 
@@ -104,3 +104,15 @@ Plan de Marc: "manejar todo en la app que estamos creando: quién y cuándo entr
 - `src/cobot.js` es el único punto de contacto con Cobot; las URL y el scope se pueden cambiar por variables de entorno (`COBOT_*`).
 - Entorno en la nube creado para esta sesión: "coworking-pass", con acceso a `www.cobot.me`, `dev.cobot.me` y `api.cobot.me`. Para llamar al espacio real hay que añadir `<subdominio>.cobot.me`.
 - La sesión del Mac ya probó el recorrido completo en modo `mock` (verde, naranja, rojo, salida, doble escaneo, QR caducado, `/kiosk` y `/admin`) sin incidencias.
+
+## 8. Últimos pasos (30-11 y 01-12)
+
+- **Hetzner**: Marc pidió "contrata una cuenta para esta aplicación. Yo te confirmaré el precio". Esta sesión no tiene acceso a su Chrome, así que nada está contratado. Falta, por parte de Marc: crear la cuenta (alta, pago y verificación los hace él), un proyecto "coworking-pass", un token de API de lectura y escritura (entregarlo por formulario seguro, nunca en el chat), confirmar el precio y decidir dominio o subdominio. Después: crear el servidor solo con su OK explícito, Caddy para HTTPS, cortafuegos y copia diaria de la base de datos.
+- **Normas de interacción**: Marc señaló que me las estaba saltando. Fallos reconocidos: respuestas demasiado largas, cierres ofreciendo más cosas, soltar un plan entero en vez de preguntar cuando faltaban datos (cifra, dominio, cuenta) y usar rayas en textos en español. Las rayas se quitaron del código y la documentación (commit f0548f2). Las normas guardadas en su Mac no eran legibles desde la nube: aplicarlas en la sesión local.
+- **Código**: sin cambios funcionales desde entonces. 40 pruebas en verde.
+
+## 9. Primer paso en local
+
+1. `git fetch origin claude/ecstatic-darwin-q8kogi && git checkout claude/ecstatic-darwin-q8kogi`, luego `cd coworking-pass && npm test && npm run dev`.
+2. Leer las normas de interacción del Mac antes de responder nada.
+3. Pedir a Marc, de una en una: subdominio de Cobot, nombres exactos de los productos, y si sigue adelante con Hetzner.
