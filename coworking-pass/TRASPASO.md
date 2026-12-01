@@ -50,7 +50,7 @@ Plan de Marc: "manejar todo en la app que estamos creando: quién y cuándo entr
   Las visitas se suman por día: salir a comer y volver no cobra dos veces.
 - **Saldo**: se gastan primero los pases que caducan antes; lo que sobra de un pase caducado se pierde.
 - **Colores**: verde con más de 3 días; naranja con 3 o menos; rojo sin saldo o sin acceso. "3 accesos" lo interpreté como **3 días**, y en productos de medio día se muestran además los medios días restantes. **No confirmado por Marc.**
-- **Textos de pantalla** (en `src/views.js` y `src/service.js`): "Acceso permitido", "Te quedan pocos usos", "Sin acceso", "Entrada registrada. Se descuenta medio día; se ajusta al salir.", "Esta franja ya está pagada: sin coste extra", "Tu franja pagada ya terminó y no te queda saldo para otra", "Espacio cerrado (08:00–19:00)", "Ya estás dentro. Escanea de nuevo al salir."
+- **Textos de pantalla** (en `src/views.js` y `src/service.js`): "Acceso permitido", "Te quedan pocos usos", "Sin acceso", "Entrada registrada. Se descuenta medio día; se ajusta al salir.", "Esta franja ya está pagada: sin coste extra", "Tu franja pagada ya terminó y no te queda saldo para otra", "Espacio cerrado (de 08:00 a 19:00)", "Ya estás dentro. Escanea de nuevo al salir."
 - **Horario por defecto** (`config/products.json`): apertura 08:00, cierre 19:00, zona Europe/Madrid. Son valores míos, **no confirmados por Marc**.
 
 ## 4. Pendiente
@@ -76,7 +76,7 @@ Plan de Marc: "manejar todo en la app que estamos creando: quién y cuándo entr
    - Introducir una o varias estancias en un día y ver el cobro, el motivo y la pantalla de color resultante.
    - Botón para copiar el `products.json` generado.
    - Debe reutilizar `src/pricing.js` tal cual; si se reescribe, simulador y app acabarán cobrando distinto.
-   - Mostrar como ejemplos los casos ya probados: 13:50–14:10 → medio día; 9:00–14:15 con 15 min → medio día; 9:00–14:16 → día completo; 13:00–15:01 → día completo; mañana y vuelta por la tarde → día completo; reentrada en franja pagada → sin coste.
+   - Mostrar como ejemplos los casos ya probados: 13:50 a 14:10 → medio día; 9:00 a 14:15 con 15 min → medio día; 9:00 a 14:16 → día completo; 13:00 a 15:01 → día completo; mañana y vuelta por la tarde → día completo; reentrada en franja pagada → sin coste.
 2. **Edición en producción dentro de la app** (`/admin/settings`, protegido con `ADMIN_KEY`, guardado en SQLite con historial). Un artifact no llega a la base de datos de la app. Cambiar una regla no debe recalcular días ya cerrados (`day_charges` ya guarda las unidades). Mejor después de validar Cobot.
 
 ## 6. Lo comprobado en dev.cobot.me (29-11-2026)

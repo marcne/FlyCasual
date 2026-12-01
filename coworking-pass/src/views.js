@@ -61,7 +61,7 @@ export function renderKiosk(ttl) {
 }
 
 export function renderAdmin(rows, from, key, tz, cobot = { outbox: [], failed: [] }) {
-  const t = (ms) => (ms ? new Date(ms).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '–');
+  const t = (ms) => (ms ? new Date(ms).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '-');
   return page('Consumos', `<div style="max-width:900px;width:100%;text-align:left">
     <h1>Consumos desde ${esc(from)}</h1>
     <p>Cobot (pases gastados a borrar): ${['pending', 'done', 'failed'].map((st) => `${st === 'pending' ? 'pendientes' : st === 'done' ? 'borrados' : 'fallidos'} ${cobot.outbox.find((o) => o.status === st)?.n ?? 0}`).join(' · ')}</p>

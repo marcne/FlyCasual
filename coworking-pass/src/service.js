@@ -168,7 +168,7 @@ export function createService({ db, cobot, config, now = () => Date.now() }) {
 
     if (minutes < toM(space.openTime) || minutes >= toM(space.closeTime)) {
       const s = await status(memberId);
-      return { action: 'closed', ...view(s), color: 'red', message: `Espacio cerrado (${space.openTime}–${space.closeTime}).` };
+      return { action: 'closed', ...view(s), color: 'red', message: `Espacio cerrado (de ${space.openTime} a ${space.closeTime}).` };
     }
 
     const s = await status(memberId);

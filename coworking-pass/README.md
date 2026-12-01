@@ -13,7 +13,7 @@ Control de bonos y pases de día con fichaje por QR. Cobot factura; esta app sol
 | Campo | Efecto |
 |---|---|
 | `allowsHalfDay` | `false` = siempre 1 día |
-| `bands` | franjas (ej. mañana 09–14, tarde 14–19). Cada franja tocada = 0,5; tope 1 día |
+| `bands` | franjas (ej. mañana de 9 a 14, tarde de 14 a 19). Cada franja tocada = 0,5; tope 1 día |
 | `shortStayMaxMinutes` | estancias ≤ este total cuestan 0,5 aunque crucen franjas (ej. 120) |
 | `courtesyMinutes` | **minutos de cortesía**: invadir otra franja hasta este tiempo no la cobra (15 por defecto). Vale por delante y por detrás |
 | `granularityMinutes` | módulo mínimo de medición (1 = por minuto) |
